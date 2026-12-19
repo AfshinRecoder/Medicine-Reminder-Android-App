@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Alarm clock top crown button -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50.5,29.5h7c0.9,0 1.6,0.7 1.6,1.6v0.8c0,0.9 -0.7,1.6 -1.6,1.6h-1.8v2.2h-3.4v-2.2h-1.8c-0.9,0 -1.6,-0.7 -1.6,-1.6v-0.8C48.9,30.2 49.6,29.5 50.5,29.5z" />
+    <!-- Left bell dome -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34.2,41.2c-1.8,-3.1 -0.6,-7.2 2.8,-9.2c3.4,-2 7.5,-1.1 9.4,2z" />
+    <!-- Right bell dome -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M73.8,41.2c1.8,-3.1 0.6,-7.2 -2.8,-9.2c-3.4,-2 -7.5,-1.1 -9.4,2z" />
+    <!-- Main clock ring (center 54,53, r=16.5) with face cutout + medical cross + hands -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,36.5C44.9,36.5 37.5,43.9 37.5,53C37.5,56.5 38.6,59.7 40.4,62.3C41.8,61.6 43.3,61.3 44.9,61.5C42.9,59.3 41.7,56.3 41.7,53C41.7,46.2 47.2,40.7 54,40.7C60.8,40.7 66.3,46.2 66.3,53C66.3,55.8 65.4,58.4 63.8,60.4C65.4,60.5 66.9,60.9 68.2,61.7C69.7,59.1 70.5,56.2 70.5,53C70.5,43.9 63.1,36.5 54,36.5Z" />
+    <!-- Medical plus inside clock face -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52.8,42.8h2.4v2.1h2.1v2.4h-2.1v2.1h-2.4v-2.1h-2.1v-2.4h2.1z" />
+    <!-- Clock hands -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,51.2a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48.2,48.2l1.1,-1.6l5.4,5.8l-1.4,1.6z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M53.2,52.6l7.8,-5.4l1.2,1.6l-7.8,5.4z" />
+    <!-- Bottom-left capsule pill -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M39.5,63.2h12c3.2,0 5.8,2.6 5.8,5.8c0,3.2 -2.6,5.8 -5.8,5.8h-12c-3.2,0 -5.8,-2.6 -5.8,-5.8C33.7,65.8 36.3,63.2 39.5,63.2ZM39.5,65.7c-1.8,0 -3.3,1.5 -3.3,3.3c0,1.8 1.5,3.3 3.3,3.3h6v-6.6z" />
+    <!-- Bottom-right scored round tablet -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M67.2,62.3a6.7,6.7 0 1,0 0,13.4a6.7,6.7 0 1,0 0,-13.4ZM63.3,66.2l1.2,-1.2l2.7,2.7l2.7,-2.7l1.2,1.2l-2.7,2.7l2.7,2.7l-1.2,1.2l-2.7,-2.7l-2.7,2.7l-1.2,-1.2l2.7,-2.7z" />
+</vector>

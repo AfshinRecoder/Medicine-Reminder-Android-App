@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">یادآور دارو</string>
+    <string name="notification_channel_name">یادآوری مصرف دارو</string>
+    <string name="notification_channel_desc">اعلان‌های زمان‌بندی‌شده برای مصرف به‌موقع داروها</string>
+</resources>

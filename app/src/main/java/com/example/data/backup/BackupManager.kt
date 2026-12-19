@@ -1,0 +1,475 @@
+package com.example.data.backup
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.example.data.local.DoseRecordEntity
+import com.example.data.local.HealthEventEntity
+import com.example.data.local.HourlyDoseRecordEntity
+import com.example.data.local.HourlyMedicationEntity
+import com.example.data.local.MedicationEntity
+import com.example.data.local.UserSettingsEntity
+import com.example.domain.jalali.JalaliCalendar
+import com.example.domain.model.AppFontFamily
+import com.example.domain.model.DoseStatus
+import com.example.domain.model.EventReminderOption
+import com.example.domain.model.HealthEventType
+import com.example.domain.model.NotificationSoundSource
+import com.example.domain.model.ThemeMode
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class BackupSnapshot(
+    val schemaVersion: Int,
+    val exportedAtMillis: Long,
+    val settings: UserSettingsEntity,
+    val medications: List<MedicationEntity>,
+    val doseRecords: List<DoseRecordEntity>,
+    val calendarEvents: List<HealthEventEntity>,
+    val hourlyMedications: List<HourlyMedicationEntity> = emptyList(),
+    val hourlyDoseRecords: List<HourlyDoseRecordEntity> = emptyList()
+)
+
+class InvalidBackupException(message: String) : IllegalArgumentException(message)
+
+object BackupManager {
+
+    const val BACKUP_APP_ID = "yadavar_daroo"
+    const val CURRENT_SCHEMA_VERSION = 4
+    private const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
+
+    fun defaultBackupFileName(epochDay: Long = JalaliCalendar.todayEpochDay()): String {
+        val j = JalaliCalendar.fromEpochDay(epochDay)
+        val m = j.month.toString().padStart(2, '0')
+        val d = j.day.toString().padStart(2, '0')
+        return "yadavar_daroo_backup_${j.year}_${m}_${d}.json"
+    }
+
+    fun serialize(
+        settings: UserSettingsEntity,
+        medications: List<MedicationEntity>,
+        doseRecords: List<DoseRecordEntity>,
+        calendarEvents: List<HealthEventEntity>,
+        hourlyMedications: List<HourlyMedicationEntity> = emptyList(),
+        hourlyDoseRecords: List<HourlyDoseRecordEntity> = emptyList(),
+        exportedAtMillis: Long = System.currentTimeMillis()
+    ): String {
+        val root = JSONObject()
+        root.put("app", BACKUP_APP_ID)
+        root.put("schemaVersion", CURRENT_SCHEMA_VERSION)
+        root.put("exportedAtMillis", exportedAtMillis)
+
+        root.put("settings", JSONObject().apply {
+            put("reminderHour", settings.reminderHour)
+            put("reminderMinute", settings.reminderMinute)
+            put("notificationsEnabled", settings.notificationsEnabled)
+            put("themeMode", settings.themeMode.name)
+            put("appFont", settings.appFont.name)
+            put("lastDailyNotificationEpochDay", settings.lastDailyNotificationEpochDay)
+            put("notificationSoundSource", settings.notificationSoundSource.name)
+            put("notificationSoundUri", settings.notificationSoundUri ?: JSONObject.NULL)
+            put("notificationSoundTitle", settings.notificationSoundTitle)
+            put("notificationChannelVersion", settings.notificationChannelVersion)
+            put("smartReminderEnabled", settings.smartReminderEnabled)
+            put("smartReminderIntervalHours", settings.smartReminderIntervalHours.coerceIn(1, 8))
+        })
+
+        val medsArray = JSONArray()
+        medications.forEach { med ->
+            medsArray.put(JSONObject().apply {
+                put("id", med.id)
+                put("name", med.name)
+                put("isUnlimited", med.isUnlimited)
+                put("totalQuantity", med.totalQuantity)
+                put("remainingQuantity", med.remainingQuantity)
+                put("intervalDays", med.intervalDays)
+                put("startEpochDay", med.startEpochDay)
+                put("isActive", med.isActive)
+                put("createdAtMillis", med.createdAtMillis)
+                put("createdEpochDay", med.createdEpochDay)
+            })
+        }
+        root.put("medications", medsArray)
+
+        val doseArray = JSONArray()
+        doseRecords.filter { !it.isManual }.forEach { rec ->
+            doseArray.put(JSONObject().apply {
+                put("id", rec.id)
+                put("medicationId", rec.medicationId ?: JSONObject.NULL)
+                put("medicationNameSnapshot", rec.medicationNameSnapshot)
+                put("doseQuantity", rec.doseQuantity)
+                put("scheduledEpochDay", rec.scheduledEpochDay)
+                put("status", rec.status.name)
+                put("initialReminderHour", rec.initialReminderHour)
+                put("initialReminderMinute", rec.initialReminderMinute)
+                put("snoozeUntilMillis", rec.snoozeUntilMillis ?: JSONObject.NULL)
+                put("takenCount", rec.takenCount)
+                put("takenAtMillis", rec.takenAtMillis ?: JSONObject.NULL)
+                put("autoGeneratedPast", rec.autoGeneratedPast)
+                put("notes", rec.notes)
+                put("missedPromptResolved", rec.missedPromptResolved)
+            })
+        }
+        root.put("doseRecords", doseArray)
+
+        val eventsArray = JSONArray()
+        calendarEvents.forEach { ev ->
+            eventsArray.put(JSONObject().apply {
+                put("id", ev.id)
+                put("eventType", ev.eventType.name)
+                put("title", ev.title)
+                put("scheduledEpochDay", ev.scheduledEpochDay)
+                put("eventHour", ev.eventHour)
+                put("eventMinute", ev.eventMinute)
+                put("doseQuantity", ev.doseQuantity)
+                put("location", ev.location)
+                put("notes", ev.notes)
+                put("reminderOption", ev.reminderOption.name)
+                put("customReminderHour", ev.customReminderHour)
+                put("customReminderMinute", ev.customReminderMinute)
+                put("reminderTriggerMillis", ev.reminderTriggerMillis)
+                put("isCompleted", ev.isCompleted)
+                put("completedAtMillis", ev.completedAtMillis ?: JSONObject.NULL)
+                put("createdAtMillis", ev.createdAtMillis)
+            })
+        }
+        root.put("calendarEvents", eventsArray)
+
+        val hourlyMedsArray = JSONArray()
+        hourlyMedications.forEach { med ->
+            hourlyMedsArray.put(JSONObject().apply {
+                put("id", med.id)
+                put("name", med.name)
+                put("isUnlimited", med.isUnlimited)
+                put("totalQuantity", med.totalQuantity)
+                put("remainingQuantity", med.remainingQuantity)
+                put("intervalHours", med.intervalHours)
+                put("startAtMillis", med.startAtMillis)
+                put("isActive", med.isActive)
+                put("createdAtMillis", med.createdAtMillis)
+            })
+        }
+        root.put("hourlyMedications", hourlyMedsArray)
+
+        val hourlyDosesArray = JSONArray()
+        hourlyDoseRecords.forEach { rec ->
+            hourlyDosesArray.put(JSONObject().apply {
+                put("id", rec.id)
+                put("hourlyMedicationId", rec.hourlyMedicationId ?: JSONObject.NULL)
+                put("medicationNameSnapshot", rec.medicationNameSnapshot)
+                put("intervalHoursSnapshot", rec.intervalHoursSnapshot)
+                put("scheduledAtMillis", rec.scheduledAtMillis)
+                put("scheduledEpochDay", rec.scheduledEpochDay)
+                put("scheduledHour", rec.scheduledHour)
+                put("scheduledMinute", rec.scheduledMinute)
+                put("status", rec.status.name)
+                put("takenAtMillis", rec.takenAtMillis ?: JSONObject.NULL)
+                put("autoGeneratedPast", rec.autoGeneratedPast)
+            })
+        }
+        root.put("hourlyDoseRecords", hourlyDosesArray)
+
+        return root.toString(2)
+    }
+
+    fun parseAndValidate(rawJson: String): Result<BackupSnapshot> {
+        return runCatching {
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) {
+                throw InvalidBackupException("فایل انتخاب‌شده خالی است.")
+            }
+            val root = try {
+                JSONObject(trimmed)
+            } catch (_: Exception) {
+                throw InvalidBackupException("ساختار فایل پشتیبان (JSON) معتبر نیست.")
+            }
+
+            if (root.optString("app") != BACKUP_APP_ID) {
+                throw InvalidBackupException("این فایل متعلق به اپلیکیشن یادآور دارو نیست.")
+            }
+
+            if (!root.has("schemaVersion")) {
+                throw InvalidBackupException("نسخه ساختار فایل پشتیبان مشخص نیست.")
+            }
+            val schemaVersion = root.getInt("schemaVersion")
+            if (schemaVersion !in 1..CURRENT_SCHEMA_VERSION) {
+                throw InvalidBackupException("نسخه فایل پشتیبان توسط این نسخه از برنامه پشتیبانی نمی‌شود.")
+            }
+
+            if (!root.has("settings") ||
+                !root.has("medications") ||
+                !root.has("doseRecords") ||
+                !root.has("calendarEvents")
+            ) {
+                throw InvalidBackupException("اطلاعات اصلی فایل پشتیبان ناقص است.")
+            }
+
+            val exportedAtMillis = root.optLong("exportedAtMillis", 0L)
+
+            val settingsObj = root.getJSONObject("settings")
+            val reminderHour = settingsObj.getInt("reminderHour")
+            val reminderMinute = settingsObj.getInt("reminderMinute")
+            if (reminderHour !in 0..23 || reminderMinute !in 0..59) {
+                throw InvalidBackupException("ساعت یادآوری در فایل پشتیبان نامعتبر است.")
+            }
+            val themeMode = parseEnum<ThemeMode>(settingsObj.getString("themeMode"))
+                ?: throw InvalidBackupException("تنظیمات تم در فایل پشتیبان نامعتبر است.")
+            val appFontRaw = settingsObj.optString("appFont", AppFontFamily.VAZIRMATN.name)
+            val appFont = parseEnum<AppFontFamily>(appFontRaw) ?: AppFontFamily.VAZIRMATN
+            val soundSourceRaw = settingsObj.optString("notificationSoundSource", NotificationSoundSource.DEFAULT.name)
+            val soundSource = parseEnum<NotificationSoundSource>(soundSourceRaw)
+                ?: NotificationSoundSource.DEFAULT
+            val soundUri = if (settingsObj.isNull("notificationSoundUri")) {
+                null
+            } else {
+                settingsObj.optString("notificationSoundUri", "").takeIf { it.isNotBlank() }
+            }
+            val soundTitle = settingsObj.optString("notificationSoundTitle", "")
+            val channelVersion = settingsObj.optInt("notificationChannelVersion", 1).coerceAtLeast(1)
+            val smartReminderEnabled = settingsObj.optBoolean("smartReminderEnabled", false)
+            val smartReminderIntervalHours = settingsObj.optInt("smartReminderIntervalHours", 2).coerceIn(1, 8)
+            val settings = UserSettingsEntity(
+                id = 1,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute,
+                notificationsEnabled = settingsObj.getBoolean("notificationsEnabled"),
+                themeMode = themeMode,
+                appFont = appFont,
+                lastDailyNotificationEpochDay = settingsObj.optLong("lastDailyNotificationEpochDay", -1L),
+                notificationSoundSource = soundSource,
+                notificationSoundUri = soundUri,
+                notificationSoundTitle = soundTitle,
+                notificationChannelVersion = channelVersion,
+                smartReminderEnabled = smartReminderEnabled,
+                smartReminderIntervalHours = smartReminderIntervalHours
+            )
+
+            val medsArray = root.getJSONArray("medications")
+            val medications = ArrayList<MedicationEntity>(medsArray.length())
+            for (i in 0 until medsArray.length()) {
+                val obj = medsArray.getJSONObject(i)
+                val id = obj.getLong("id")
+                val name = obj.getString("name").trim()
+                if (id <= 0L || name.isEmpty()) {
+                    throw InvalidBackupException("اطلاعات یکی از داروها در فایل پشتیبان نامعتبر است.")
+                }
+                val isUnlimited = obj.getBoolean("isUnlimited")
+                val totalQty = obj.getInt("totalQuantity")
+                val remainingQty = obj.getInt("remainingQuantity")
+                val intervalDays = obj.getInt("intervalDays")
+                if (totalQty < 0 || remainingQty < 0 || intervalDays < 1) {
+                    throw InvalidBackupException("مقادیر عددی یکی از داروها در فایل پشتیبان نامعتبر است.")
+                }
+                medications.add(
+                    MedicationEntity(
+                        id = id,
+                        name = name,
+                        isUnlimited = isUnlimited,
+                        totalQuantity = totalQty,
+                        remainingQuantity = remainingQty,
+                        intervalDays = intervalDays,
+                        startEpochDay = obj.getLong("startEpochDay"),
+                        isActive = obj.getBoolean("isActive"),
+                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
+                        createdEpochDay = obj.getLong("createdEpochDay")
+                    )
+                )
+            }
+
+            val doseArray = root.getJSONArray("doseRecords")
+            val doseRecords = ArrayList<DoseRecordEntity>(doseArray.length())
+            for (i in 0 until doseArray.length()) {
+                val obj = doseArray.getJSONObject(i)
+                val id = obj.getLong("id")
+                val medId = if (obj.isNull("medicationId")) null else obj.getLong("medicationId")
+                val snapshot = obj.getString("medicationNameSnapshot").trim()
+                if (id <= 0L || snapshot.isEmpty()) {
+                    throw InvalidBackupException("اطلاعات یکی از سوابق مصرف در فایل پشتیبان نامعتبر است.")
+                }
+                val status = parseEnum<DoseStatus>(obj.getString("status"))
+                    ?: throw InvalidBackupException("وضعیت مصرف در فایل پشتیبان نامعتبر است.")
+                val doseQty = obj.getInt("doseQuantity")
+                val hour = obj.getInt("initialReminderHour")
+                val minute = obj.getInt("initialReminderMinute")
+                if (doseQty < 1 || hour !in 0..23 || minute !in 0..59) {
+                    throw InvalidBackupException("جزئیات زمانی یا تعدادی سوابق مصرف نامعتبر است.")
+                }
+                doseRecords.add(
+                    DoseRecordEntity(
+                        id = id,
+                        medicationId = medId,
+                        medicationNameSnapshot = snapshot,
+                        isManual = false,
+                        doseQuantity = doseQty,
+                        scheduledEpochDay = obj.getLong("scheduledEpochDay"),
+                        status = status,
+                        initialReminderHour = hour,
+                        initialReminderMinute = minute,
+                        snoozeUntilMillis = if (obj.isNull("snoozeUntilMillis")) null else obj.getLong("snoozeUntilMillis"),
+                        takenCount = obj.optInt("takenCount", 0),
+                        takenAtMillis = if (obj.isNull("takenAtMillis")) null else obj.getLong("takenAtMillis"),
+                        autoGeneratedPast = obj.optBoolean("autoGeneratedPast", false),
+                        notes = obj.optString("notes", ""),
+                        missedPromptResolved = obj.optBoolean("missedPromptResolved", false)
+                    )
+                )
+            }
+
+            val eventsArray = root.getJSONArray("calendarEvents")
+            val calendarEvents = ArrayList<HealthEventEntity>(eventsArray.length())
+            for (i in 0 until eventsArray.length()) {
+                val obj = eventsArray.getJSONObject(i)
+                val id = obj.getLong("id")
+                val title = obj.getString("title").trim()
+                if (id <= 0L || title.isEmpty()) {
+                    throw InvalidBackupException("اطلاعات یکی از رویدادهای تقویم در فایل پشتیبان نامعتبر است.")
+                }
+                val eventType = parseEnum<HealthEventType>(obj.getString("eventType"))
+                    ?: throw InvalidBackupException("نوع یکی از رویدادهای تقویم نامعتبر است.")
+                val reminderOption = parseEnum<EventReminderOption>(obj.getString("reminderOption"))
+                    ?: throw InvalidBackupException("گزینه یادآوری یکی از رویدادها نامعتبر است.")
+                val evHour = obj.getInt("eventHour")
+                val evMinute = obj.getInt("eventMinute")
+                val customHour = obj.getInt("customReminderHour")
+                val customMinute = obj.getInt("customReminderMinute")
+                val doseQty = obj.optInt("doseQuantity", 1)
+                if (evHour !in 0..23 || evMinute !in 0..59 || customHour !in 0..23 || customMinute !in 0..59 || doseQty < 1) {
+                    throw InvalidBackupException("زمان یا تعداد یکی از رویدادهای تقویم نامعتبر است.")
+                }
+                calendarEvents.add(
+                    HealthEventEntity(
+                        id = id,
+                        eventType = eventType,
+                        title = title,
+                        scheduledEpochDay = obj.getLong("scheduledEpochDay"),
+                        eventHour = evHour,
+                        eventMinute = evMinute,
+                        doseQuantity = doseQty,
+                        location = obj.optString("location", ""),
+                        notes = obj.optString("notes", ""),
+                        reminderOption = reminderOption,
+                        customReminderHour = customHour,
+                        customReminderMinute = customMinute,
+                        reminderTriggerMillis = obj.optLong("reminderTriggerMillis", 0L),
+                        isCompleted = obj.getBoolean("isCompleted"),
+                        completedAtMillis = if (obj.isNull("completedAtMillis")) null else obj.getLong("completedAtMillis"),
+                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+                    )
+                )
+            }
+
+            val hourlyMedications = mutableListOf<HourlyMedicationEntity>()
+            if (root.has("hourlyMedications")) {
+                val hMedsArray = root.getJSONArray("hourlyMedications")
+                for (i in 0 until hMedsArray.length()) {
+                    val obj = hMedsArray.getJSONObject(i)
+                    val id = obj.getLong("id")
+                    val name = obj.getString("name").trim()
+                    val intervalHours = obj.getInt("intervalHours")
+                    val totalQty = obj.getInt("totalQuantity")
+                    val remainingQty = obj.getInt("remainingQuantity")
+                    if (id <= 0L || name.isEmpty() || intervalHours !in 1..23 || totalQty < 0 || remainingQty < 0) {
+                        throw InvalidBackupException("اطلاعات یکی از داروهای ساعتی در فایل پشتیبان نامعتبر است.")
+                    }
+                    hourlyMedications.add(
+                        HourlyMedicationEntity(
+                            id = id,
+                            name = name,
+                            isUnlimited = obj.getBoolean("isUnlimited"),
+                            totalQuantity = totalQty,
+                            remainingQuantity = remainingQty,
+                            intervalHours = intervalHours,
+                            startAtMillis = obj.getLong("startAtMillis"),
+                            isActive = obj.getBoolean("isActive"),
+                            createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+
+            val hourlyDoseRecords = mutableListOf<HourlyDoseRecordEntity>()
+            if (root.has("hourlyDoseRecords")) {
+                val hDoseArray = root.getJSONArray("hourlyDoseRecords")
+                for (i in 0 until hDoseArray.length()) {
+                    val obj = hDoseArray.getJSONObject(i)
+                    val id = obj.getLong("id")
+                    val hMedId = if (obj.isNull("hourlyMedicationId")) null else obj.getLong("hourlyMedicationId")
+                    val snapshot = obj.getString("medicationNameSnapshot").trim()
+                    val status = parseEnum<DoseStatus>(obj.getString("status"))
+                        ?: throw InvalidBackupException("وضعیت مصرف ساعتی در فایل پشتیبان نامعتبر است.")
+                    val hour = obj.getInt("scheduledHour")
+                    val minute = obj.getInt("scheduledMinute")
+                    if (id <= 0L || snapshot.isEmpty() || hour !in 0..23 || minute !in 0..59) {
+                        throw InvalidBackupException("جزئیات سوابق مصرف ساعتی در فایل پشتیبان نامعتبر است.")
+                    }
+                    val scheduledAtMillis = obj.getLong("scheduledAtMillis")
+                    hourlyDoseRecords.add(
+                        HourlyDoseRecordEntity(
+                            id = id,
+                            hourlyMedicationId = hMedId,
+                            medicationNameSnapshot = snapshot,
+                            intervalHoursSnapshot = obj.optInt("intervalHoursSnapshot", 6).coerceIn(1, 23),
+                            scheduledAtMillis = scheduledAtMillis,
+                            scheduledEpochDay = obj.getLong("scheduledEpochDay"),
+                            scheduledHour = hour,
+                            scheduledMinute = minute,
+                            status = status,
+                            takenAtMillis = if (obj.isNull("takenAtMillis")) null else obj.getLong("takenAtMillis"),
+                            autoGeneratedPast = obj.optBoolean("autoGeneratedPast", false),
+                            alarmAttemptCount = 0,
+                            nextAlarmTriggerMillis = if (status == DoseStatus.PENDING) scheduledAtMillis else 0L,
+                            isRepeatActive = false
+                        )
+                    )
+                }
+            }
+
+            BackupSnapshot(
+                schemaVersion = schemaVersion,
+                exportedAtMillis = exportedAtMillis,
+                settings = settings,
+                medications = medications,
+                doseRecords = doseRecords,
+                calendarEvents = calendarEvents,
+                hourlyMedications = hourlyMedications,
+                hourlyDoseRecords = hourlyDoseRecords
+            )
+        }.recoverCatching { throwable ->
+            if (throwable is InvalidBackupException) {
+                throw throwable
+            }
+            throw InvalidBackupException("فایل پشتیبان معتبر نیست یا ساختار آن آسیب دیده است.")
+        }
+    }
+
+    fun writeTextToUri(context: Context, uri: Uri, content: String): Result<Unit> = runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: error("امکان نوشتن در مسیر انتخاب‌شده وجود ندارد.")
+    }
+
+    fun readTextFromUri(context: Context, uri: Uri): Result<String> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = input.readBytes()
+            if (bytes.size > MAX_BACKUP_BYTES) {
+                throw InvalidBackupException("حجم فایل انتخاب‌شده بیش از حد مجاز است.")
+            }
+            bytes.toString(Charsets.UTF_8)
+        } ?: throw InvalidBackupException("امکان خواندن فایل انتخاب‌شده وجود ندارد.")
+    }
+
+    fun createShareableBackupUri(context: Context, fileName: String, content: String): Result<Uri> = runCatching {
+        val dir = File(context.cacheDir, "backups").apply { mkdirs() }
+        // Clean previous cached backups so cache doesn't accumulate
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, fileName)
+        file.writeText(content, Charsets.UTF_8)
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String): T? {
+        return enumValues<T>().firstOrNull { it.name == raw }
+    }
+}

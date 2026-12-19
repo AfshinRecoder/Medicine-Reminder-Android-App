@@ -1,0 +1,6 @@
+{
+  "name": "یادآور دارو",
+  "description": "اپلیکیشن آفلاین مدیریت داروها، تقویم شمسی و یادآوری زمان مصرف دارو",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
